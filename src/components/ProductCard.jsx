@@ -1,67 +1,55 @@
-import { formatNumber, formatRupiah } from "../utils/formatters";
+import { flyToCart } from "../utils/flyToCart";
+import { formatNumber } from "../utils/formatters";
+import { Icon } from "./Icon";
+import { PriceTag } from "./PriceTag";
+import { ProductImage } from "./ProductImage";
 import { StatusBadge } from "./StatusBadge";
+import { Stepper } from "./Stepper";
 
-function stockVariant(stock) {
-  if (stock <= 0) return "danger";
-  if (stock <= 70) return "warning";
-  return "success";
-}
-
-function stockLabel(stock) {
-  if (stock <= 0) return "Habis";
-  if (stock <= 70) return "Terbatas";
-  return "Tersedia";
-}
-
-export function ProductCard({ product, onDetail, onAddToCart }) {
-  const computeImageSrc = (url) => {
-    if (!url) return null;
-    // If the url is absolute-root (starts with '/assets/'), prefix current pathname (repo subpath)
-    if (typeof window !== 'undefined' && typeof url === 'string' && url.startsWith('/')) {
-      const base = window.location.pathname.replace(/\/$/, '');
-      return `${base}${url}`;
-    }
-    return url;
-  };
+export function ProductCard({ product, quantity, onAddToCart, onUpdateCart, onRemoveCartItem, eager }) {
+  const stock = Number(product.stock) || 0;
 
   return (
-    <article className="product-card">
-      <div
-        className={`product-image tone-${product.imageTone || "default"}`}
-        role="img"
-        aria-label={product.imageUrl ? `Foto ${product.name}` : `Ilustrasi ${product.name}`}
-      >
-        {product.imageUrl ? <img src={computeImageSrc(product.imageUrl)} alt={product.name} /> : null}
-        <span>{product.category}</span>
-      </div>
-      <div className="product-body">
-        <div className="product-heading">
-          <div>
-            <p className="eyebrow">{product.location}</p>
-            <h3>{product.name}</h3>
-          </div>
-          <StatusBadge variant={stockVariant(product.stock)}>{stockLabel(product.stock)}</StatusBadge>
-        </div>
-        <p className="muted">{product.producer}</p>
-        <div className="product-meta">
-          <strong>{formatRupiah(product.price)}</strong>
-          <span>
-            Stok {formatNumber(product.stock)} {product.unit}
-          </span>
-        </div>
-        <div className="card-actions">
-          <button className="btn btn-secondary" onClick={() => onDetail(product.id)}>
-            Detail
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => onAddToCart(product.id, 1)}
-            disabled={product.stock <= 0}
-          >
-            Tambah
-          </button>
-        </div>
-      </div>
-    </article>
+    <li className="product-card">
+      <a className="product-link" href={`#/produk/${encodeURIComponent(product.id)}`}>
+        <span className="lapak">
+          <ProductImage product={product} sizes="(max-width: 720px) 48vw, 370px" eager={eager} />
+          {stock <= 0 ? <StatusBadge>Habis</StatusBadge> : null}
+          {stock > 0 && stock <= 70 ? (
+            <StatusBadge variant="warning">
+              Sisa {formatNumber(stock)} {product.unit}
+            </StatusBadge>
+          ) : null}
+          <PriceTag price={product.price} unit={product.unit} />
+        </span>
+        <h3>{product.name}</h3>
+        <p className="product-origin">{product.location}</p>
+      </a>
+      {quantity ? (
+        <Stepper
+          value={quantity}
+          max={stock}
+          unit={product.unit}
+          name={product.name}
+          onChange={(next) => onUpdateCart(product.id, next)}
+          onRemove={() => onRemoveCartItem(product.id)}
+        />
+      ) : (
+        <button
+          type="button"
+          className="btn btn-soft btn-full"
+          onClick={(event) => {
+            // A keyboard press has no pointer detail; those users get the change without the show.
+            const photo = event.currentTarget.closest(".product-card").querySelector(".photo img");
+            if (onAddToCart(product.id, 1) && event.detail) flyToCart(photo);
+          }}
+          disabled={stock <= 0}
+          aria-label={`Tambah ${product.name} ke keranjang`}
+        >
+          <Icon name="plus" size={18} />
+          Tambah
+        </button>
+      )}
+    </li>
   );
 }

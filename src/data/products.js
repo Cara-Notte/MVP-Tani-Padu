@@ -9,9 +9,8 @@ export const mockProducts = [
     price: 13500,
     unit: "kg",
     stock: 420,
-    description:
-      "Beras lokal Rajeg dengan kualitas pulen untuk kebutuhan rumah tangga dan warung makan.",
-    imageUrl: "./assets/products/beras-rajeg.png",
+    description: "Beras lokal Rajeg dengan kualitas pulen untuk kebutuhan rumah tangga dan warung makan.",
+    imageUrl: "./assets/products/beras-rajeg.webp",
     imageTone: "beras"
   },
   {
@@ -26,7 +25,7 @@ export const mockProducts = [
     stock: 86,
     description:
       "Cabai merah segar hasil panen harian dengan tingkat pedas yang cocok untuk kebutuhan pasar.",
-    imageUrl: "./assets/products/cabai-merah.png",
+    imageUrl: "./assets/products/cabai-merah.webp",
     imageTone: "cabai"
   },
   {
@@ -39,9 +38,8 @@ export const mockProducts = [
     price: 12000,
     unit: "kg",
     stock: 155,
-    description:
-      "Tomat segar untuk masakan rumah, usaha kuliner, dan kebutuhan harian.",
-    imageUrl: "./assets/products/tomat.png",
+    description: "Tomat segar untuk masakan rumah, usaha kuliner, dan kebutuhan harian.",
+    imageUrl: "./assets/products/tomat.webp",
     imageTone: "tomat"
   },
   {
@@ -54,9 +52,8 @@ export const mockProducts = [
     price: 5000,
     unit: "ikat",
     stock: 210,
-    description:
-      "Bayam hijau segar yang dipanen pagi hari dan siap dikirim ke konsumen.",
-    imageUrl: "./assets/products/bayam.png",
+    description: "Bayam hijau segar yang dipanen pagi hari dan siap dikirim ke konsumen.",
+    imageUrl: "./assets/products/bayam.webp",
     imageTone: "bayam"
   },
   {
@@ -69,9 +66,8 @@ export const mockProducts = [
     price: 8000,
     unit: "kg",
     stock: 340,
-    description:
-      "Jagung manis dan jagung pipil untuk kebutuhan rumah tangga maupun usaha pangan.",
-    imageUrl: "./assets/products/jagung.png",
+    description: "Jagung manis dan jagung pipil untuk kebutuhan rumah tangga maupun usaha pangan.",
+    imageUrl: "./assets/products/jagung.webp",
     imageTone: "jagung"
   },
   {
@@ -84,9 +80,8 @@ export const mockProducts = [
     price: 32000,
     unit: "kg",
     stock: 64,
-    description:
-      "Bawang merah pilihan dengan ukuran merata dan aroma kuat untuk kebutuhan dapur.",
-    imageUrl: "./assets/products/bawang-merah.png",
+    description: "Bawang merah pilihan dengan ukuran merata dan aroma kuat untuk kebutuhan dapur.",
+    imageUrl: "./assets/products/bawang-merah.webp",
     imageTone: "bawang"
   }
 ];

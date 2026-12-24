@@ -1,31 +1,27 @@
-export function AccessGate({ user, allowedRole, children, navigate }) {
+import { EmptyState } from "./EmptyState";
+
+export function AccessGate({ user, allowedRole, children }) {
   if (!user) {
     return (
-      <section className="page-shell narrow">
-        <div className="empty-state">
-          <p className="eyebrow">Akses akun</p>
-          <h1>Silakan masuk terlebih dahulu</h1>
-          <p>Masuk akun diperlukan untuk membuka halaman ini.</p>
-          <button className="btn btn-primary" onClick={() => navigate("/masuk")}>
-            Masuk Akun
-          </button>
-        </div>
-      </section>
+      <main className="page narrow">
+        <EmptyState picture="caping" title="Masuk dulu, ya" action={{ label: "Masuk akun", path: "/masuk" }}>
+          Halaman ini hanya bisa dibuka setelah Anda masuk.
+        </EmptyState>
+      </main>
     );
   }
 
   if (user.role !== allowedRole) {
     return (
-      <section className="page-shell narrow">
-        <div className="empty-state">
-          <p className="eyebrow">Akses terbatas</p>
-          <h1>Fitur ini hanya tersedia untuk akun yang sudah diverifikasi.</h1>
-          <p>Buka Profil untuk mengajukan upgrade atau verifikasi akun.</p>
-          <button className="btn btn-primary" onClick={() => navigate("/profil")}>
-            Buka Profil
-          </button>
-        </div>
-      </section>
+      <main className="page narrow">
+        <EmptyState
+          picture="caping"
+          title={`Halaman ini untuk akun ${allowedRole}`}
+          action={{ label: "Buka profil", path: "/profil" }}
+        >
+          Akun Anda terdaftar sebagai {user.role}. Pengajuan jenis akun lain ada di halaman profil.
+        </EmptyState>
+      </main>
     );
   }
 

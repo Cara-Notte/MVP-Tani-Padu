@@ -1,86 +1,75 @@
 import { useState } from "react";
+import { Field, focusFirstError } from "../components/Field";
 
 export function RegisterPage({ onRegister, navigate }) {
   const [form, setForm] = useState({ name: "", email: "", password: "", confirmPassword: "" });
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    const result = onRegister(form);
+    const formElement = event.currentTarget;
+    const nextErrors = {};
 
-    if (!result.ok) {
-      setError(result.message);
-      return;
+    if (!form.name.trim()) nextErrors.name = "Isi nama Anda.";
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim()))
+      nextErrors.email = "Tulis email lengkap, contoh: nama@email.com.";
+    if (form.password.length < 6) nextErrors.password = "Kata sandi minimal 6 karakter.";
+    if (!form.confirmPassword || form.password !== form.confirmPassword) {
+      nextErrors.confirmPassword = "Kata sandi belum sama.";
     }
 
-    setError("");
-    navigate("/pasar-pangan");
+    if (!Object.keys(nextErrors).length) {
+      const result = onRegister(form);
+      if (result.ok) {
+        navigate("/pasar-pangan");
+        return;
+      }
+      nextErrors.email = result.message;
+    }
+
+    setErrors(nextErrors);
+    focusFirstError(formElement);
   };
 
+  const bind = (field) => ({
+    value: form[field],
+    error: errors[field],
+    onChange: (event) => {
+      setForm((value) => ({ ...value, [field]: event.target.value }));
+      setErrors((value) => ({ ...value, [field]: "" }));
+    }
+  });
+
   return (
-    <main className="page-shell auth-layout auth-layout-single">
-      <section className="auth-panel">
-        <p className="eyebrow">Daftar akun</p>
-        <h1>Buat akun Konsumen</h1>
-        <p className="muted">
-          Registrasi hanya membuat akun Konsumen. Upgrade Produsen atau Pemerintah tersedia dari
-          halaman Profil setelah masuk.
-        </p>
-
-        <form className="form-stack" onSubmit={handleSubmit}>
-          <label>
-            Nama lengkap
-            <input
-              value={form.name}
-              onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))}
-              placeholder="Nama Anda"
-            />
-          </label>
-          <label>
-            Email
-            <input
-              type="email"
-              value={form.email}
-              onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))}
-              placeholder="nama@email.com"
-            />
-          </label>
-          <label>
-            Kata sandi
-            <input
-              type="password"
-              value={form.password}
-              onChange={(event) => setForm((value) => ({ ...value, password: event.target.value }))}
-              placeholder="Minimal 6 karakter"
-            />
-          </label>
-          <label>
-            Ulangi kata sandi
-            <input
-              type="password"
-              value={form.confirmPassword}
-              onChange={(event) =>
-                setForm((value) => ({ ...value, confirmPassword: event.target.value }))
-              }
-              placeholder="Ketik ulang kata sandi"
-            />
-          </label>
-
-          {error ? <p className="form-error">{error}</p> : null}
-
-          <button className="btn btn-primary btn-full" type="submit">
-            Daftar sebagai Konsumen
-          </button>
-        </form>
-
-        <p className="auth-switch">
-          Sudah punya akun?{" "}
-          <button className="link-button" onClick={() => navigate("/masuk")}>
-            Masuk Akun
-          </button>
-        </p>
-      </section>
-
+    <main className="page narrow-form">
+      <h1>Buat akun</h1>
+      <p className="lead">
+        Akun baru terdaftar sebagai Konsumen. Petani dan petugas pemerintah bisa mengajukan jenis akunnya dari
+        halaman profil.
+      </p>
+      <form className="form" onSubmit={handleSubmit} noValidate>
+        <Field label="Nama lengkap" autoComplete="name" {...bind("name")} />
+        <Field label="Email" type="email" autoComplete="email" {...bind("email")} />
+        <Field
+          label="Kata sandi"
+          hint="Minimal 6 karakter."
+          type="password"
+          autoComplete="new-password"
+          {...bind("password")}
+        />
+        <Field
+          label="Ulangi kata sandi"
+          type="password"
+          autoComplete="new-password"
+          {...bind("confirmPassword")}
+        />
+        <button className="btn btn-primary btn-large btn-full" type="submit">
+          Daftar
+        </button>
+      </form>
+      <p>
+        Sudah punya akun? <a href="#/masuk">Masuk</a>
+      </p>
     </main>
   );
 }

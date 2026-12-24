@@ -1,96 +1,111 @@
 import { useState } from "react";
-import { formatNumber, formatRupiah } from "../utils/formatters";
+import { EmptyState } from "../components/EmptyState";
+import { Icon } from "../components/Icon";
+import { PriceTag } from "../components/PriceTag";
+import { Produce, produceFor } from "../components/Produce";
+import { ProductImage } from "../components/ProductImage";
 import { StatusBadge } from "../components/StatusBadge";
+import { Stepper } from "../components/Stepper";
+import { flyToCart } from "../utils/flyToCart";
+import { formatNumber, formatRupiah } from "../utils/formatters";
 
-export function ProductDetailPage({ product, onAddToCart, navigate }) {
+export function ProductDetailPage({ product, cart, onAddToCart }) {
   const [quantity, setQuantity] = useState(1);
 
   if (!product) {
     return (
-      <main className="page-shell narrow">
-        <div className="empty-state">
-          <h1>Produk tidak ditemukan</h1>
-          <p>Produk yang Anda buka tidak tersedia di data simulasi.</p>
-          <button className="btn btn-primary" onClick={() => navigate("/pasar-pangan")}>
-            Kembali ke Pasar Pangan
-          </button>
-        </div>
+      <main className="page narrow">
+        <EmptyState
+          title="Produk tidak ditemukan"
+          action={{ label: "Ke pasar pangan", path: "/pasar-pangan" }}
+        >
+          Produk ini mungkin sudah dihapus oleh petaninya.
+        </EmptyState>
       </main>
     );
   }
 
-  const isLowStock = product.stock <= 70;
-  const stockLabel = product.stock <= 0 ? "Habis" : isLowStock ? "Terbatas" : "Tersedia";
+  const stock = Number(product.stock) || 0;
+  const inCart = cart.find((item) => item.productId === product.id)?.quantity || 0;
+  const remaining = Math.max(0, stock - inCart);
+  const chosen = Math.min(quantity, Math.max(1, remaining));
 
   return (
-    <main className="page-shell detail-layout">
-      <section
-        className={`detail-image tone-${product.imageTone || "default"}`}
-        role="img"
-        aria-label={`Foto ${product.name}`}
-      >
-        {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : null}
-        <span>{product.category}</span>
-      </section>
+    <main className="page">
+      <a className="back-link" href="#/pasar-pangan">
+        <Icon name="back" size={18} />
+        Pasar pangan
+      </a>
 
-      <section className="detail-panel">
-        <p className="eyebrow">{product.location}</p>
-        <h1>{product.name}</h1>
-        <p className="muted">{product.description}</p>
-
-        <div className="detail-price">
-          <strong>{formatRupiah(product.price)}</strong>
-          <span>per {product.unit}</span>
+      <div className="detail">
+        <div className="lapak detail-photo">
+          <ProductImage
+            product={product}
+            alt={`Foto ${product.name}`}
+            sizes="(max-width: 860px) 100vw, 560px"
+            eager
+          />
+          <PriceTag price={product.price} unit={product.unit} large />
         </div>
 
-        <div className="detail-list">
-          <div>
-            <span>Produsen</span>
-            <strong>{product.producer}</strong>
-          </div>
-          <div>
-            <span>Stok tersedia</span>
-            <strong>
-              {formatNumber(product.stock)} {product.unit}
-            </strong>
-          </div>
-          <div>
-            <span>Status</span>
-            <StatusBadge variant={product.stock <= 0 ? "danger" : isLowStock ? "warning" : "success"}>
-              {stockLabel}
-            </StatusBadge>
-          </div>
-        </div>
+        <div>
+          <h1>{product.name}</h1>
+          <p className="detail-description">{product.description}</p>
 
-        <div className="quantity-row">
-          <label>
-            Jumlah
-            <div className="quantity-input-wrap">
-              <input
-                type="number"
-                min="1"
-                max={Math.max(product.stock, 1)}
-                value={quantity}
-                onChange={(event) => setQuantity(Math.max(1, Number(event.target.value) || 1))}
-                aria-describedby="quantity-unit"
-              />
-              <span id="quantity-unit">{product.unit}</span>
+          <div className="grower">
+            <Produce name={produceFor(product.name, product.category)} size={76} />
+            <p>
+              Ditanam oleh <strong>{product.producer}</strong> di {product.location}
+            </p>
+          </div>
+
+          <dl className="facts">
+            <div>
+              <dt>Stok</dt>
+              <dd>
+                {stock <= 0 ? (
+                  <StatusBadge>Habis</StatusBadge>
+                ) : (
+                  <>
+                    {formatNumber(stock)} {product.unit}
+                    {stock <= 70 ? <StatusBadge variant="warning">Terbatas</StatusBadge> : null}
+                  </>
+                )}
+              </dd>
             </div>
-          </label>
-          <div className="detail-actions">
-            <button
-              className="btn btn-primary"
-              onClick={() => onAddToCart(product.id, quantity)}
-              disabled={product.stock <= 0}
-            >
-              Masukkan ke Keranjang
-            </button>
-            <button className="btn btn-secondary" onClick={() => navigate("/pasar-pangan")}>
-              Kembali ke Pasar Pangan
-            </button>
-          </div>
+          </dl>
+
+          {remaining > 0 ? (
+            <div className="buy-row">
+              <Stepper
+                value={chosen}
+                max={remaining}
+                unit={product.unit}
+                name={product.name}
+                onChange={setQuantity}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-large"
+                onClick={(event) => {
+                  const photo = event.currentTarget.closest(".detail").querySelector(".photo img");
+                  if (onAddToCart(product.id, chosen) && event.detail) flyToCart(photo);
+                  setQuantity(1);
+                }}
+              >
+                Tambah ke keranjang
+                <span className="btn-amount">{formatRupiah(chosen * product.price)}</span>
+              </button>
+            </div>
+          ) : null}
+          {inCart ? (
+            <p className="in-cart">
+              <Icon name="check" size={18} />
+              {formatNumber(inCart)} {product.unit} sudah di <a href="#/keranjang">keranjang</a>
+            </p>
+          ) : null}
         </div>
-      </section>
+      </div>
     </main>
   );
 }

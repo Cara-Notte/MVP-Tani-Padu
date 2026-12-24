@@ -170,20 +170,19 @@ export function saveCurrentUser(user) {
   writeStorage(STORAGE_KEYS.currentUser, publicUser(user));
 }
 
+// Browsers that visited an earlier version still hold "/assets/..." paths and .png file names.
+function normalizeImageUrl(url) {
+  return String(url)
+    .replace(/^\/assets\//, "./assets/")
+    .replace(/^(\.\/assets\/products\/[a-z-]+)\.png$/, "$1.webp");
+}
+
 export function getProducts() {
   const products = readStorage(STORAGE_KEYS.products, mockProducts);
-  try {
-    return (products || []).map((p) => {
-      if (!p || !p.imageUrl) return p;
-      // normalize leading slash to relative path so GitHub Pages serves correctly
-      if (typeof p.imageUrl === "string" && p.imageUrl.startsWith("/assets/")) {
-        return { ...p, imageUrl: `.${p.imageUrl}` };
-      }
-      return p;
-    });
-  } catch {
-    return products;
-  }
+  if (!Array.isArray(products)) return mockProducts;
+  return products.map((product) =>
+    product?.imageUrl ? { ...product, imageUrl: normalizeImageUrl(product.imageUrl) } : product
+  );
 }
 
 export function setProducts(products) {

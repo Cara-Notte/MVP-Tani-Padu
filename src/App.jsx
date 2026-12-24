@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AccessGate } from "./components/AccessGate";
+import { EmptyState } from "./components/EmptyState";
+import { Icon } from "./components/Icon";
 import { Navbar } from "./components/Navbar";
-import TargetCursor from "./components/TargetCursor";
 import { CartPage } from "./pages/CartPage";
 import { GovernmentDashboard } from "./pages/GovernmentDashboard";
 import { LandingPage } from "./pages/LandingPage";
@@ -32,7 +33,9 @@ import {
 ensureSeedData();
 
 function normalizeEmail(email) {
-  return String(email || "").trim().toLowerCase();
+  return String(email || "")
+    .trim()
+    .toLowerCase();
 }
 
 function createProductId(name, products) {
@@ -53,46 +56,79 @@ function createProductId(name, products) {
   return id;
 }
 
-function NotFoundPage({ navigate }) {
+const pageTitles = {
+  "/": "Pasar pangan Rajeg",
+  "/masuk": "Masuk",
+  "/daftar": "Daftar",
+  "/pasar-pangan": "Pasar pangan",
+  "/keranjang": "Keranjang",
+  "/pembayaran": "Pembayaran",
+  "/profil": "Profil",
+  "/produsen": "Dashboard produsen",
+  "/pemerintah": "Pantauan pangan"
+};
+
+const homeByRole = { Produsen: "/produsen", Pemerintah: "/pemerintah" };
+
+function Toast({ flash, onClose }) {
+  const message = typeof flash === "string" ? flash : flash?.message;
+
   return (
-    <main className="page-shell narrow">
-      <div className="empty-state">
-        <h1>Halaman tidak ditemukan</h1>
-        <p>Alamat yang dibuka belum tersedia di MVP Tani Padu.</p>
-        <button className="btn btn-primary" onClick={() => navigate("/")}>
-          Kembali ke Beranda
-        </button>
-      </div>
-    </main>
+    <div className="toast-region" role="status">
+      {message ? (
+        <div className="toast" key={message}>
+          <span>{message}</span>
+          {flash.action ? (
+            <a href={`#${flash.action.path}`} onClick={onClose}>
+              {flash.action.label}
+            </a>
+          ) : null}
+          <button type="button" onClick={onClose} aria-label="Tutup pesan">
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
-function FlashMessage({ flash, onClose, navigate }) {
-  const message = typeof flash === "string" ? flash : flash?.message;
-
-  if (!message) return null;
+function Footer({ user }) {
+  const links = [
+    ["Beranda", "/"],
+    ["Pasar pangan", "/pasar-pangan"],
+    ["Keranjang", "/keranjang"],
+    ...(user
+      ? [["Profil", "/profil"]]
+      : [
+          ["Masuk", "/masuk"],
+          ["Daftar", "/daftar"]
+        ])
+  ];
 
   return (
-    <div className="flash-wrap">
-      <div className="notice success flash-message">
-        <span>{message}</span>
-        {flash?.action ? (
-          <button
-            className="btn btn-small btn-secondary"
-            onClick={() => {
-              navigate(flash.action.path);
-              onClose();
-            }}
-          >
-            {flash.action.label}
-          </button>
-        ) : (
-          <button className="link-button" onClick={onClose}>
-            Tutup
-          </button>
-        )}
+    <footer className="footer">
+      <img
+        src="./assets/sawah-footer.webp"
+        alt=""
+        width="2000"
+        height="779"
+        loading="lazy"
+        decoding="async"
+      />
+      <div className="footer-inner">
+        <div>
+          <strong>Tani Padu</strong>
+          <p>Pasar pangan Kecamatan Rajeg</p>
+        </div>
+        <nav aria-label="Tautan bawah">
+          {links.map(([label, path]) => (
+            <a key={path} href={`#${path}`}>
+              {label}
+            </a>
+          ))}
+        </nav>
       </div>
-    </div>
+    </footer>
   );
 }
 
@@ -114,14 +150,29 @@ export default function App() {
 
   useEffect(() => {
     if (!flash) return undefined;
-    const timeout = window.setTimeout(() => setFlash(""), 3500);
+    const timeout = window.setTimeout(() => setFlash(""), 5000);
     return () => window.clearTimeout(timeout);
   }, [flash]);
 
-  const cartCount = useMemo(
-    () => cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0),
-    [cart]
-  );
+  const contentRef = useRef(null);
+  const previousRoute = useRef(route);
+  const viewedProduct = route.startsWith("/produk/")
+    ? products.find((item) => item.id === decodeURIComponent(route.replace("/produk/", "")))
+    : null;
+
+  useEffect(() => {
+    document.title = `${viewedProduct?.name || pageTitles[route] || "Halaman tidak ditemukan"} | Tani Padu`;
+  }, [route, viewedProduct?.name]);
+
+  // Screen readers and keyboard users start at the top of the new page, not where the old link was.
+  useEffect(() => {
+    if (previousRoute.current === route) return;
+    previousRoute.current = route;
+    setFlash((current) => (current?.action ? "" : current));
+    contentRef.current?.focus({ preventScroll: true });
+  }, [route]);
+
+  const cartCount = useMemo(() => cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0), [cart]);
 
   const persistCurrentUser = (user) => {
     const visibleUser = publicUser(user);
@@ -172,7 +223,8 @@ export default function App() {
     }
 
     persistCurrentUser(user);
-    return { ok: true };
+    setFlash("");
+    return { ok: true, nextPath: homeByRole[user.role] || "/pasar-pangan" };
   };
 
   const handleRegister = ({ name, email, password, confirmPassword }) => {
@@ -213,7 +265,7 @@ export default function App() {
     saveCurrentUser(null);
     setCurrentUserState(null);
     setCartState([]);
-    setFlash("Anda berhasil keluar dari akun.");
+    setFlash("Anda sudah keluar dari akun.");
     navigate("/");
   };
 
@@ -260,37 +312,33 @@ export default function App() {
 
   const addToCart = (productId, quantity = 1) => {
     if (!currentUser) {
-      setFlash("Silakan masuk akun untuk memasukkan produk ke keranjang.");
+      setFlash("Masuk dulu untuk mulai mengisi keranjang.");
       navigate("/masuk");
-      return;
+      return false;
     }
 
     const product = products.find((item) => item.id === productId);
     if (!product || Number(product.stock) <= 0) {
-      setFlash("Produk tidak tersedia untuk dimasukkan ke keranjang.");
-      return;
+      setFlash("Stok produk ini sedang habis.");
+      return false;
     }
 
     const requestedQuantity = Math.max(1, Number(quantity) || 1);
     const existingItem = cart.find((item) => item.productId === productId);
-    const nextQuantity = Math.min(
-      Number(product.stock),
-      (existingItem?.quantity || 0) + requestedQuantity
-    );
+    const nextQuantity = Math.min(Number(product.stock), (existingItem?.quantity || 0) + requestedQuantity);
     const nextCart = existingItem
-      ? cart.map((item) =>
-          item.productId === productId ? { ...item, quantity: nextQuantity } : item
-        )
+      ? cart.map((item) => (item.productId === productId ? { ...item, quantity: nextQuantity } : item))
       : [...cart, { productId, quantity: nextQuantity }];
 
     persistCart(nextCart);
     setFlash({
-      message: `${product.name} berhasil ditambahkan ke keranjang.`,
+      message: `${product.name} masuk ke keranjang.`,
       action: {
-        label: "Cek Keranjang",
+        label: "Lihat keranjang",
         path: "/keranjang"
       }
     });
+    return true;
   };
 
   const updateCartQuantity = (productId, quantity) => {
@@ -401,63 +449,48 @@ export default function App() {
   const deleteProducerProduct = (productId) => {
     if (!currentUser) return;
     persistProducts(
-      products.filter(
-        (product) => !(product.id === productId && product.ownerEmail === currentUser.email)
-      )
+      products.filter((product) => !(product.id === productId && product.ownerEmail === currentUser.email))
     );
     persistCart(cart.filter((item) => item.productId !== productId));
   };
 
+  const cartActions = {
+    cart,
+    onAddToCart: addToCart,
+    onUpdateCart: updateCartQuantity,
+    onRemoveCartItem: removeCartItem
+  };
+
   const page = (() => {
-    if (route === "/") return <LandingPage navigate={navigate} />;
+    if (route === "/") return <LandingPage user={currentUser} products={products} {...cartActions} />;
     if (route === "/masuk") return <LoginPage onLogin={handleLogin} navigate={navigate} />;
     if (route === "/daftar") return <RegisterPage onRegister={handleRegister} navigate={navigate} />;
-    if (route === "/pasar-pangan") {
-      return <PasarPanganPage products={products} onAddToCart={addToCart} navigate={navigate} />;
-    }
+    if (route === "/pasar-pangan") return <PasarPanganPage products={products} {...cartActions} />;
     if (route.startsWith("/produk/")) {
-      const productId = decodeURIComponent(route.replace("/produk/", ""));
-      const product = products.find((item) => item.id === productId);
-      return <ProductDetailPage product={product} onAddToCart={addToCart} navigate={navigate} />;
+      return <ProductDetailPage key={route} product={viewedProduct} cart={cart} onAddToCart={addToCart} />;
     }
     if (route === "/keranjang") {
-      return (
-        <CartPage
-          user={currentUser}
-          cart={cart}
-          products={products}
-          onUpdateCart={updateCartQuantity}
-          onRemoveCartItem={removeCartItem}
-          navigate={navigate}
-        />
-      );
+      return <CartPage user={currentUser} products={products} {...cartActions} />;
     }
     if (route === "/pembayaran") {
-      return (
-        <PaymentPage
-          user={currentUser}
-          cart={cart}
-          products={products}
-          onCheckout={checkout}
-          navigate={navigate}
-        />
-      );
+      return <PaymentPage user={currentUser} cart={cart} products={products} onCheckout={checkout} />;
     }
     if (route === "/profil") {
       return (
         <ProfilePage
+          key={currentUser?.email}
           user={currentUser}
           onUpdateProfile={handleUpdateProfile}
           onUpgradeToProducer={handleUpgradeToProducer}
           onUpgradeToGovernment={handleUpgradeToGovernment}
           onLogout={handleLogout}
-          navigate={navigate}
+          onNotify={setFlash}
         />
       );
     }
     if (route === "/produsen") {
       return (
-        <AccessGate user={currentUser} allowedRole="Produsen" navigate={navigate}>
+        <AccessGate user={currentUser} allowedRole="Produsen">
           <ProducerDashboard
             user={currentUser}
             products={products}
@@ -465,35 +498,40 @@ export default function App() {
             transactions={transactionsState}
             onSaveProduct={saveProducerProduct}
             onDeleteProduct={deleteProducerProduct}
+            onNotify={setFlash}
           />
         </AccessGate>
       );
     }
     if (route === "/pemerintah") {
       return (
-        <AccessGate user={currentUser} allowedRole="Pemerintah" navigate={navigate}>
+        <AccessGate user={currentUser} allowedRole="Pemerintah">
           <GovernmentDashboard />
         </AccessGate>
       );
     }
 
-    return <NotFoundPage navigate={navigate} />;
+    return (
+      <main className="page narrow">
+        <EmptyState
+          picture="caping"
+          title="Halaman tidak ditemukan"
+          action={{ label: "Ke beranda", path: "/" }}
+        >
+          Alamat yang Anda buka tidak ada di Tani Padu.
+        </EmptyState>
+      </main>
+    );
   })();
 
   return (
-    <div className="app-shell">
-      <TargetCursor
-        targetSelector="button, input, select, textarea, .cursor-target"
-        spinDuration={4}
-        hideDefaultCursor
-        parallaxOn
-        hoverDuration={0.15}
-        cursorColor="#ffffff"
-        cursorColorOnTarget="#f8b84e"
-      />
-      <Navbar user={currentUser} cartCount={cartCount} route={route} navigate={navigate} />
-      <FlashMessage flash={flash} onClose={() => setFlash("")} navigate={navigate} />
-      {page}
+    <div className={`app ${route === "/pembayaran" ? "is-checkout" : ""}`}>
+      <Navbar user={currentUser} cartCount={cartCount} route={route} />
+      <div className="content" ref={contentRef} tabIndex={-1}>
+        {page}
+      </div>
+      <Footer user={currentUser} />
+      <Toast flash={flash} onClose={() => setFlash("")} />
     </div>
   );
 }

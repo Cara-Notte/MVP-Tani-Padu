@@ -1,88 +1,114 @@
 import { useState } from "react";
+import { Field, focusFirstError } from "../components/Field";
+import { Icon } from "../components/Icon";
+import { Caping, Produce } from "../components/Produce";
+
+const demoAccounts = [
+  {
+    role: "Konsumen",
+    email: "konsumen@tanipadu.id",
+    detail: "Belanja dan bayar pesanan",
+    picture: "keranjang"
+  },
+  {
+    role: "Produsen",
+    email: "produsen@tanipadu.id",
+    detail: "Kelola produk, harga, dan stok",
+    picture: "caping"
+  },
+  {
+    role: "Pemerintah",
+    email: "pemerintah@tanipadu.id",
+    detail: "Pantau harga dan stok pangan",
+    picture: "beras"
+  }
+];
 
 export function LoginPage({ onLogin, navigate }) {
   const [form, setForm] = useState({ email: "", password: "" });
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
+
+  const login = (credentials) => {
+    const result = onLogin(credentials);
+    if (result.ok) navigate(result.nextPath);
+    return result;
+  };
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    const result = onLogin(form);
+    const formElement = event.currentTarget;
+    const nextErrors = {
+      email: form.email.trim() ? "" : "Isi email Anda.",
+      password: form.password ? "" : "Isi kata sandi Anda."
+    };
 
-    if (!result.ok) {
-      setError(result.message);
-      return;
+    if (!nextErrors.email && !nextErrors.password) {
+      const result = login(form);
+      if (result.ok) return;
+      nextErrors.password = result.message;
     }
 
-    setError("");
-    navigate("/pasar-pangan");
+    setErrors(nextErrors);
+    focusFirstError(formElement);
   };
 
-  const fillDemo = (email) => {
-    setForm({ email, password: "demo123" });
-    setError("");
+  const update = (field) => (event) => {
+    setForm((value) => ({ ...value, [field]: event.target.value }));
+    setErrors({});
   };
 
   return (
-    <main className="page-shell auth-layout">
-      <section className="auth-panel">
-        <p className="eyebrow">Masuk akun</p>
+    <main className="page auth">
+      <section>
         <h1>Masuk ke Tani Padu</h1>
-        <p className="muted">Gunakan akun yang sudah terdaftar untuk berbelanja atau membuka dashboard.</p>
-
-        <form className="form-stack" onSubmit={handleSubmit}>
-          <label>
-            Email
-            <input
-              type="email"
-              value={form.email}
-              onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))}
-              placeholder="nama@email.com"
-            />
-          </label>
-          <label>
-            Kata sandi
-            <input
-              type="password"
-              value={form.password}
-              onChange={(event) => setForm((value) => ({ ...value, password: event.target.value }))}
-              placeholder="Minimal 6 karakter"
-            />
-          </label>
-
-          {error ? <p className="form-error">{error}</p> : null}
-
-          <button className="btn btn-primary btn-full" type="submit">
-            Masuk Akun
+        <form className="form" onSubmit={handleSubmit} noValidate>
+          <Field
+            label="Email"
+            type="email"
+            autoComplete="email"
+            value={form.email}
+            onChange={update("email")}
+            error={errors.email}
+          />
+          <Field
+            label="Kata sandi"
+            type="password"
+            autoComplete="current-password"
+            value={form.password}
+            onChange={update("password")}
+            error={errors.password}
+          />
+          <button className="btn btn-primary btn-large btn-full" type="submit">
+            Masuk
           </button>
         </form>
-
-        <p className="auth-switch">
-          Belum punya akun?{" "}
-          <button className="link-button" onClick={() => navigate("/daftar")}>
-            Daftar sebagai Konsumen
-          </button>
+        <p>
+          Belum punya akun? <a href="#/daftar">Daftar di sini</a>
         </p>
       </section>
 
-      <aside className="demo-panel">
-        <p className="eyebrow">Akun demo</p>
-        <h2>Coba setiap peran</h2>
-        <div className="demo-list">
-          <button onClick={() => fillDemo("konsumen@tanipadu.id")}>
-            <strong>Konsumen</strong>
-            <span>konsumen@tanipadu.id</span>
-          </button>
-          <button onClick={() => fillDemo("produsen@tanipadu.id")}>
-            <strong>Produsen</strong>
-            <span>produsen@tanipadu.id</span>
-          </button>
-          <button onClick={() => fillDemo("pemerintah@tanipadu.id")}>
-            <strong>Pemerintah</strong>
-            <span>pemerintah@tanipadu.id</span>
-          </button>
-        </div>
-        <p className="muted">Kata sandi semua akun demo adalah demo123.</p>
-      </aside>
+      <section className="demo">
+        <h2>Coba dengan akun demo</h2>
+        <p>Pilih peran untuk langsung masuk, tanpa mengetik kata sandi.</p>
+        <ul>
+          {demoAccounts.map((account) => (
+            <li key={account.role}>
+              <button type="button" onClick={() => login({ email: account.email, password: "demo123" })}>
+                {account.picture === "caping" ? (
+                  <Caping size={52} />
+                ) : (
+                  <Produce name={account.picture} size={52} />
+                )}
+                <span>
+                  <strong>{account.role}</strong>
+                  <small>{account.detail}</small>
+                </span>
+                <Icon name="next" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </main>
   );
 }

@@ -1,80 +1,20 @@
 import { useMemo, useState } from "react";
+import { Dialog } from "../components/Dialog";
+import { Field, focusFirstError } from "../components/Field";
+import { Icon } from "../components/Icon";
+import { Sparkline } from "../components/LineChart";
+import { Caping, Produce, produceFor } from "../components/Produce";
+import { ProductImage } from "../components/ProductImage";
 import { StatusBadge } from "../components/StatusBadge";
-import { StatCard } from "../components/StatCard";
 import { formatNumber, formatRupiah } from "../utils/formatters";
+import { directionOf, formatPercent } from "../utils/market";
+import { readProductPhoto } from "../utils/photo";
 
-const emptyProductForm = {
-  name: "",
-  category: "",
-  location: "",
-  price: "",
-  unit: "kg",
-  stock: "",
-  description: "",
-  imageUrl: "",
-  imageName: ""
-};
-
-const maxProductImageSize = 2 * 1024 * 1024;
-
-function statusClass(status) {
-  return String(status || "stabil").toLowerCase();
-}
-
-function statusVariant(status) {
-  if (status === "Inflasi") return "warning";
-  if (status === "Deflasi") return "success";
-  return "default";
-}
-
-function formatPercent(value) {
-  const rounded = Math.abs(value).toFixed(1).replace(".", ",");
-  if (value > 0) return `+${rounded}%`;
-  if (value < 0) return `-${rounded}%`;
-  return "0%";
-}
+const lowStockLimit = 70;
+const forecastDirections = { "Cenderung naik": "up", "Cenderung turun": "down", Stabil: "flat" };
 
 function roundPrice(value) {
   return Math.max(1000, Math.round((Number(value) || 0) / 100) * 100);
-}
-
-function TrendIcon({ direction }) {
-  const isUp = direction === "up";
-  const isDown = direction === "down";
-
-  return (
-    <span className={`trend-pill ${isUp ? "trend-up" : isDown ? "trend-down" : "trend-neutral"}`}>
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        {isUp ? <path d="m5 15 5-5 4 4 5-7" /> : isDown ? <path d="m5 9 5 5 4-4 5 7" /> : <path d="M5 12h14" />}
-        {isUp ? <path d="M14 7h5v5" /> : isDown ? <path d="M14 17h5v-5" /> : null}
-      </svg>
-      {isUp ? "Naik" : isDown ? "Turun" : "Stabil"}
-    </span>
-  );
-}
-
-function ForecastIcon({ status }) {
-  const iconStatus = status === "Inflasi" ? "naik" : status === "Deflasi" ? "turun" : "stabil";
-
-  return (
-    <span className={`trend-icon trend-icon-${iconStatus}`} aria-hidden="true">
-      <svg viewBox="0 0 24 24" focusable="false">
-        {status === "Inflasi" ? (
-          <>
-            <path d="m5 15 5-5 4 4 5-7" />
-            <path d="M14 7h5v5" />
-          </>
-        ) : status === "Deflasi" ? (
-          <>
-            <path d="m5 9 5 5 4-4 5 7" />
-            <path d="M14 17h5v-5" />
-          </>
-        ) : (
-          <path d="M5 12h14" />
-        )}
-      </svg>
-    </span>
-  );
 }
 
 function commoditySensitivity(product) {
@@ -112,23 +52,16 @@ function buildProductForecast(product, transactions) {
   const thirtyDayPrice = roundPrice(price * (1 + dailyRate * 30));
   const thirtyDayChangePercent = ((thirtyDayPrice - price) / Math.max(1, price)) * 100;
   const status =
-    thirtyDayChangePercent > 2.4 ? "Inflasi" : thirtyDayChangePercent < -1.4 ? "Deflasi" : "Stabil";
-  const confidence = Math.min(94, Math.round(66 + Math.abs(pressureScore) * 12));
+    thirtyDayChangePercent > 2.4
+      ? "Cenderung naik"
+      : thirtyDayChangePercent < -1.4
+        ? "Cenderung turun"
+        : "Stabil";
   const series = [0, 4, 7, 14, 21, 30].map((day, index) => {
     const wave = Math.sin(index * 0.9) * price * 0.006;
     return roundPrice(price * (1 + dailyRate * day) + wave);
   });
-  const recommendation =
-    status === "Inflasi"
-      ? "Pertimbangkan penyesuaian bertahap sebelum stok menipis."
-      : status === "Deflasi"
-        ? "Harga bisa dijaga kompetitif untuk mempercepat perputaran stok."
-        : "Harga saat ini masih berada di rentang aman.";
-
   return {
-    confidence,
-    pressureScore,
-    recommendation,
     series,
     sevenDayChangePercent: ((sevenDayPrice - price) / Math.max(1, price)) * 100,
     sevenDayPrice,
@@ -138,286 +71,257 @@ function buildProductForecast(product, transactions) {
   };
 }
 
-function ForecastChart({ series, status, productName }) {
-  const width = 300;
-  const height = 104;
-  const min = Math.min(...series);
-  const max = Math.max(...series);
-  const range = Math.max(1, max - min);
-  const points = series
-    .map((value, index) => {
-      const x = 12 + (index / Math.max(1, series.length - 1)) * 276;
-      const y = 88 - ((value - min) / range) * 68;
-      return `${x},${y}`;
-    })
-    .join(" ");
-  const areaPoints = `12,88 ${points} 288,88`;
+const emptyForm = {
+  name: "",
+  category: "",
+  location: "",
+  price: "",
+  unit: "kg",
+  stock: "",
+  description: "",
+  imageUrl: "",
+  imageName: ""
+};
+
+function validateProduct(form) {
+  const errors = {};
+  if (!form.name.trim()) errors.name = "Isi nama produk.";
+  if (!form.category.trim()) errors.category = "Isi kategori.";
+  if (!form.location.trim()) errors.location = "Isi desa asal.";
+  if (!(Number(form.price) > 0)) errors.price = "Isi harga lebih dari 0.";
+  if (String(form.stock).trim() === "" || !(Number(form.stock) >= 0))
+    errors.stock = "Isi jumlah stok, boleh 0.";
+  return errors;
+}
+
+function ProductDialog({ product, suggestedPrice, categories, onClose, onSave }) {
+  const [form, setForm] = useState(() => ({
+    ...Object.fromEntries(Object.keys(emptyForm).map((key) => [key, product?.[key] ?? emptyForm[key]])),
+    ...(suggestedPrice ? { price: suggestedPrice.price } : {})
+  }));
+  const [errors, setErrors] = useState({});
+
+  const update = (values) => {
+    setForm((current) => ({ ...current, ...values }));
+    setErrors((current) => ({
+      ...current,
+      ...Object.fromEntries(Object.keys(values).map((key) => [key, ""]))
+    }));
+  };
+
+  const bind = (field) => ({
+    value: form[field],
+    error: errors[field],
+    onChange: (event) => update({ [field]: event.target.value })
+  });
+
+  const handlePhoto = async (event) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    try {
+      update({ imageUrl: await readProductPhoto(file), imageName: file.name });
+    } catch (error) {
+      setErrors((current) => ({ ...current, imageUrl: error.message }));
+    }
+    input.value = "";
+  };
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    const nextErrors = validateProduct(form);
+
+    if (Object.keys(nextErrors).length) {
+      setErrors(nextErrors);
+      focusFirstError(event.currentTarget);
+      return;
+    }
+
+    onSave({ ...form, price: Number(form.price), stock: Number(form.stock) });
+  };
 
   return (
-    <div className={`producer-forecast-chart forecast-${statusClass(status)}`}>
-      <svg viewBox={`0 0 ${width} ${height}`} aria-label={`Grafik prediksi harga ${productName}`}>
-        <path className="forecast-grid-line" d="M12 88H288" />
-        <path className="forecast-grid-line" d="M12 54H288" />
-        <path className="forecast-grid-line" d="M12 20H288" />
-        <polygon points={areaPoints} />
-        <polyline points={points} />
-        {series.map((value, index) => {
-          const x = 12 + (index / Math.max(1, series.length - 1)) * 276;
-          const y = 88 - ((value - min) / range) * 68;
-          return <circle key={`${value}-${index}`} cx={x} cy={y} r={index === series.length - 1 ? 4.5 : 3} />;
-        })}
-      </svg>
-      <div className="forecast-chart-labels">
-        <span>Hari ini</span>
-        <span>7 hari</span>
-        <span>30 hari</span>
-      </div>
-    </div>
+    <Dialog title={product ? `Edit ${product.name}` : "Tambah produk"} onClose={onClose}>
+      <form className="form" onSubmit={handleSubmit} noValidate>
+        <div className="photo-field">
+          <ProductImage product={form} sizes="112px" alt={form.imageUrl ? "Pratinjau foto produk" : ""} />
+          <div>
+            <div className="actions">
+              <label className="btn btn-secondary file-btn">
+                <input type="file" accept="image/*" onChange={handlePhoto} />
+                {form.imageUrl ? "Ganti foto" : "Pilih foto"}
+              </label>
+              {form.imageUrl ? (
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={() => update({ imageUrl: "", imageName: "" })}
+                >
+                  Hapus foto
+                </button>
+              ) : null}
+            </div>
+            <p
+              className={errors.imageUrl ? "field-error" : "field-hint"}
+              role={errors.imageUrl ? "alert" : undefined}
+            >
+              {errors.imageUrl || form.imageName || "Foto terang membantu pembeli memilih. Maksimal 10 MB."}
+            </p>
+          </div>
+        </div>
+
+        <Field label="Nama produk" {...bind("name")} />
+        <div className="form-pair">
+          <Field label="Kategori" list="product-categories" {...bind("category")} />
+          <Field label="Desa asal" {...bind("location")} />
+        </div>
+        <datalist id="product-categories">
+          {categories.map((category) => (
+            <option key={category} value={category} />
+          ))}
+        </datalist>
+        <div className="form-trio">
+          <Field
+            label="Harga (Rp)"
+            hint={suggestedPrice ? `Dari perkiraan ${suggestedPrice.horizon}.` : undefined}
+            type="number"
+            inputMode="numeric"
+            min="0"
+            {...bind("price")}
+          />
+          <Field label="Satuan" as="select" {...bind("unit")}>
+            {["kg", "ikat", "karung", "buah"].map((unit) => (
+              <option key={unit}>{unit}</option>
+            ))}
+          </Field>
+          <Field label="Stok" type="number" inputMode="numeric" min="0" {...bind("stock")} />
+        </div>
+        <Field as="textarea" rows={3} label="Deskripsi (opsional)" {...bind("description")} />
+        <button className="btn btn-primary btn-large btn-full" type="submit">
+          {product ? "Simpan perubahan" : "Tambah produk"}
+        </button>
+      </form>
+    </Dialog>
   );
 }
 
-function ProductForecastSection({ products, transactions, onApplyPrice }) {
-  if (!products.length) {
-    return null;
-  }
-
+function ForecastTable({ products, transactions, onApplyPrice }) {
   return (
-    <section className="producer-forecast-panel">
-      <div className="panel-heading">
-        <div>
-          <p className="eyebrow">Prediksi harga produsen</p>
-          <h2>Proyeksi 7 hari dan 30 hari</h2>
-        </div>
-      </div>
-      <div className="producer-forecast-grid">
-        {products.map((product) => {
-          const forecast = buildProductForecast(product, transactions);
+    <section className="dash-section">
+      <h2>Perkiraan harga</h2>
+      <p className="lead">
+        Simulasi dari stok dan penjualan Anda, bukan data pasar. Pilih harga untuk memakainya.
+      </p>
+      <table className="data-table forecast-table">
+        <thead>
+          <tr>
+            <th scope="col">Produk</th>
+            <th scope="col" className="wide-only">
+              30 hari ke depan
+            </th>
+            <th scope="col">7 hari</th>
+            <th scope="col">30 hari</th>
+          </tr>
+        </thead>
+        <tbody>
+          {products.map((product) => {
+            const forecast = buildProductForecast(product, transactions);
+            const options = [
+              ["7 hari", forecast.sevenDayPrice, forecast.sevenDayChangePercent],
+              ["30 hari", forecast.thirtyDayPrice, forecast.thirtyDayChangePercent]
+            ];
 
-          return (
-            <article className={`producer-forecast-card forecast-${statusClass(forecast.status)}`} key={product.id}>
-              <div className="forecast-card-head">
-                <div>
-                  <p className="eyebrow">{product.category}</p>
-                  <h3>{product.name}</h3>
-                  <small>Harga saat ini {formatRupiah(product.price)} / {product.unit}</small>
-                </div>
-                <ForecastIcon status={forecast.status} />
-              </div>
-
-              <div className="forecast-status-row">
-                <StatusBadge variant={statusVariant(forecast.status)}>{forecast.status}</StatusBadge>
-                <span>Keyakinan {forecast.confidence}%</span>
-              </div>
-
-              <ForecastChart series={forecast.series} status={forecast.status} productName={product.name} />
-
-              <div className="forecast-metrics">
-                <div>
-                  <span>7 hari</span>
-                  <strong>{formatRupiah(forecast.sevenDayPrice)}</strong>
-                  <small>{formatPercent(forecast.sevenDayChangePercent)}</small>
-                </div>
-                <div>
-                  <span>30 hari</span>
-                  <strong>{formatRupiah(forecast.thirtyDayPrice)}</strong>
-                  <small>{formatPercent(forecast.thirtyDayChangePercent)}</small>
-                </div>
-              </div>
-
-              <p className="forecast-note">{forecast.recommendation}</p>
-
-              <div className="forecast-actions">
-                <button
-                  type="button"
-                  className="btn btn-small btn-secondary"
-                  onClick={() => onApplyPrice(product, forecast.sevenDayPrice, "7 hari")}
-                >
-                  Pakai Harga 7 Hari
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-small btn-primary"
-                  onClick={() => onApplyPrice(product, forecast.thirtyDayPrice, "30 hari")}
-                >
-                  Pakai Harga 30 Hari
-                </button>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+            return (
+              <tr key={product.id}>
+                <th scope="row">
+                  {product.name}
+                  <small>Kini {formatRupiah(product.price)}</small>
+                </th>
+                <td className="wide-only">
+                  <span className="trend-cell">
+                    <Sparkline
+                      series={forecast.series}
+                      direction={forecastDirections[forecast.status]}
+                      live
+                    />
+                    {forecast.status}
+                  </span>
+                </td>
+                {options.map(([horizon, price, change]) => (
+                  <td key={horizon}>
+                    <button
+                      type="button"
+                      className="price-option"
+                      onClick={() => onApplyPrice(product, { price, horizon })}
+                      aria-label={`Pakai ${formatRupiah(price)} untuk ${product.name}, perkiraan ${horizon}`}
+                    >
+                      {formatRupiah(price)}
+                      <small className={`change-${directionOf(change)}`}>{formatPercent(change)}</small>
+                    </button>
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </section>
   );
 }
 
-function IncomeChart({ total }) {
-  const base = Math.max(Number(total) || 0, 100000);
-  const series = [0.36, 0.5, 0.44, 0.68, 0.74, 1].map((ratio) => Math.round(base * ratio));
-  const max = Math.max(...series);
-  const points = series
-    .map((value, index) => {
-      const x = 16 + index * 52;
-      const y = 96 - (value / max) * 72;
-      return `${x},${y}`;
-    })
-    .join(" ");
-
-  return (
-    <article className="producer-chart-panel">
-      <div>
-        <p className="eyebrow">Estimasi pendapatan</p>
-        <h2>{formatRupiah(total)}</h2>
-        <p>Tren 6 periode terakhir</p>
-      </div>
-      <svg className="income-chart" viewBox="0 0 292 112" aria-label="Grafik estimasi pendapatan">
-        <path d="M16 98H276" />
-        <polyline points={points} />
-        {series.map((value, index) => (
-          <circle key={value + index} cx={16 + index * 52} cy={96 - (value / max) * 72} r="4" />
-        ))}
-      </svg>
-    </article>
-  );
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 4 || hour >= 18) return "Selamat malam";
+  if (hour < 11) return "Selamat pagi";
+  if (hour < 15) return "Selamat siang";
+  return "Selamat sore";
 }
 
-function ProductModal({
-  form,
-  editingId,
-  error,
-  onClose,
-  onSubmit,
-  onChange,
-  onImageUpload,
-  onImageRemove,
-  hint
-}) {
+function orderNeedsWork(order) {
+  return order.status === "Perlu Diproses" || order.status === "Pembayaran Dicatat";
+}
+
+function OrderTable({ orders }) {
   return (
-    <div className="modal-backdrop" role="presentation">
-      <section
-        className="upgrade-dialog product-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="product-dialog-title"
-      >
-        <button type="button" className="modal-close-button" onClick={onClose} aria-label="Tutup form produk">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M6 6l12 12" />
-            <path d="M18 6 6 18" />
-          </svg>
-        </button>
-
-        <p className="eyebrow">Produk hasil panen</p>
-        <h2 id="product-dialog-title">{editingId ? "Edit Produk" : "Tambah Produk Baru"}</h2>
-        {hint ? <p className="form-hint">{hint}</p> : null}
-
-        <form className="form-stack product-form modal-product-form" onSubmit={onSubmit}>
-          <div className="product-image-field">
-            <div className={`product-image-preview ${form.imageUrl ? "has-image" : ""}`}>
-              {form.imageUrl ? (
-                <img src={form.imageUrl} alt="Pratinjau gambar produk" />
-              ) : (
-                <div>
-                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <path d="M4 5h16v14H4z" />
-                    <path d="m4 15 4-4 4 4 3-3 5 5" />
-                    <path d="M15 8h.01" />
-                  </svg>
-                  <strong>Belum ada gambar</strong>
-                  <span>Unggah foto produk agar tampil lebih jelas di pasar pangan.</span>
-                </div>
-              )}
-            </div>
-            <div className="product-image-actions">
-              <label className="btn btn-secondary product-upload-button">
-                <input
-                  className="product-image-input"
-                  type="file"
-                  accept="image/*"
-                  onChange={onImageUpload}
-                />
-                {form.imageUrl ? "Ganti Gambar" : "Unggah Gambar"}
-              </label>
-              {form.imageUrl ? (
-                <button type="button" className="btn btn-danger" onClick={onImageRemove}>
-                  Hapus Gambar
-                </button>
-              ) : null}
-            </div>
-            <small>
-              {form.imageName ? `Gambar terpilih: ${form.imageName}` : "Format gambar umum, maksimal 2 MB."}
-            </small>
-          </div>
-
-          <label>
-            Nama produk
-            <input
-              value={form.name}
-              onChange={(event) => onChange("name", event.target.value)}
-              placeholder="Contoh: Kacang Panjang"
-            />
-          </label>
-          <label>
-            Kategori
-            <input
-              value={form.category}
-              onChange={(event) => onChange("category", event.target.value)}
-              placeholder="Contoh: Sayuran"
-            />
-          </label>
-          <label>
-            Desa / lokasi
-            <input
-              value={form.location}
-              onChange={(event) => onChange("location", event.target.value)}
-              placeholder="Contoh: Desa Rajeg"
-            />
-          </label>
-          <div className="form-row">
-            <label>
-              Harga
-              <input
-                type="number"
-                min="0"
-                value={form.price}
-                onChange={(event) => onChange("price", event.target.value)}
-                placeholder="12000"
-              />
-            </label>
-            <label>
-              Satuan
-              <select value={form.unit} onChange={(event) => onChange("unit", event.target.value)}>
-                <option value="kg">kg</option>
-                <option value="ikat">ikat</option>
-                <option value="karung">karung</option>
-                <option value="buah">buah</option>
-              </select>
-            </label>
-          </div>
-          <label>
-            Stok
-            <input
-              type="number"
-              min="0"
-              value={form.stock}
-              onChange={(event) => onChange("stock", event.target.value)}
-              placeholder="100"
-            />
-          </label>
-          <label>
-            Deskripsi singkat
-            <textarea
-              value={form.description}
-              onChange={(event) => onChange("description", event.target.value)}
-              placeholder="Ceritakan kualitas atau jadwal panen produk"
-            />
-          </label>
-          {error ? <p className="form-error">{error}</p> : null}
-          <button className="btn btn-primary" type="submit">
-            {editingId ? "Simpan Perubahan" : "Tambah Produk"}
-          </button>
-        </form>
-      </section>
-    </div>
+    <section className="dash-section" id="pesanan">
+      <h2>Pesanan masuk</h2>
+      {orders.length ? (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Pembeli</th>
+              <th scope="col" className="wide-only">
+                Isi
+              </th>
+              <th scope="col">Status</th>
+              <th scope="col" className="num">
+                Nilai
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {orders.map((order) => (
+              <tr key={order.id}>
+                <th scope="row">
+                  {order.customer}
+                  <small>{order.id}</small>
+                </th>
+                <td className="wide-only">{order.itemCount} produk</td>
+                <td>
+                  <StatusBadge variant={orderNeedsWork(order) ? "warning" : "success"}>
+                    {order.status}
+                  </StatusBadge>
+                </td>
+                <td className="num">{formatRupiah(order.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="lead">Belum ada pesanan. Pesanan pembeli akan muncul di sini.</p>
+      )}
+    </section>
   );
 }
 
@@ -427,302 +331,200 @@ export function ProducerDashboard({
   orders,
   transactions,
   onSaveProduct,
-  onDeleteProduct
+  onDeleteProduct,
+  onNotify
 }) {
-  const [form, setForm] = useState(emptyProductForm);
-  const [editingId, setEditingId] = useState("");
-  const [message, setMessage] = useState("");
-  const [formError, setFormError] = useState("");
-  const [formHint, setFormHint] = useState("");
-  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
+  const [dialog, setDialog] = useState(null);
 
-  const producerProducts = useMemo(
+  const myProducts = useMemo(
     () => products.filter((product) => product.ownerEmail === user.email),
     [products, user.email]
   );
-
-  const producerTransactions = useMemo(
-    () =>
-      transactions.filter((transaction) =>
-        transaction.items.some((item) => item.producerEmail === user.email)
-      ),
+  const myTransactions = useMemo(
+    () => transactions.filter((entry) => entry.items.some((item) => item.producerEmail === user.email)),
     [transactions, user.email]
   );
+  const myOrders = useMemo(() => {
+    const fromCheckout = myTransactions.map((transaction) => {
+      const items = transaction.items.filter((item) => item.producerEmail === user.email);
+      return {
+        id: transaction.id,
+        customer: transaction.customerName,
+        itemCount: items.length,
+        total: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
+        status: transaction.status
+      };
+    });
+    return [...fromCheckout.reverse(), ...orders.filter((order) => order.producerEmail === user.email)];
+  }, [myTransactions, orders, user.email]);
 
-  const totalStock = producerProducts.reduce((sum, product) => sum + Number(product.stock || 0), 0);
-  const activeProducts = producerProducts.filter((product) => Number(product.stock) > 0).length;
-  const incomingOrders = orders.filter((order) => order.producerEmail === user.email);
-  const currentOrderCount = incomingOrders.length + producerTransactions.length;
-  const previousOrderCount = Math.max(0, currentOrderCount - 1);
-  const orderDelta = currentOrderCount - previousOrderCount;
-  const orderTrendDirection = orderDelta > 0 ? "up" : orderDelta < 0 ? "down" : "neutral";
-  const orderTrendLabel = orderDelta > 0 ? "Meningkat" : orderDelta < 0 ? "Menurun" : "Stabil";
-  const orderTrendVariant = orderDelta > 0 ? "success" : orderDelta < 0 ? "danger" : "default";
-  const lowStockProducts = producerProducts.filter((product) => Number(product.stock) <= 70).length;
-  const estimatedIncome = producerTransactions.reduce(
-    (sum, transaction) =>
-      sum +
-      transaction.items
-        .filter((item) => item.producerEmail === user.email)
-        .reduce((itemSum, item) => itemSum + item.price * item.quantity, 0),
-    incomingOrders.reduce((orderSum, order) => orderSum + Number(order.total || 0), 0)
-  );
+  const lowStock = myProducts
+    .filter((product) => Number(product.stock) <= lowStockLimit)
+    .sort((first, second) => first.stock - second.stock);
+  const pendingOrders = myOrders.filter(orderNeedsWork);
+  const income = myOrders.reduce((sum, order) => sum + Number(order.total || 0), 0);
+  const activeProducts = myProducts.filter((product) => Number(product.stock) > 0).length;
 
-  const resetForm = () => {
-    setForm(emptyProductForm);
-    setEditingId("");
-    setFormError("");
-    setFormHint("");
-  };
-
-  const openAddProduct = () => {
-    resetForm();
-    setMessage("");
-    setIsProductModalOpen(true);
-  };
-
-  const closeProductModal = () => {
-    setIsProductModalOpen(false);
-    resetForm();
-  };
-
-  const updateForm = (field, value) => {
-    setForm((current) => ({ ...current, [field]: value }));
-  };
-
-  const handleImageUpload = (event) => {
-    const input = event.target;
-    const file = input.files?.[0];
-
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setFormError("File yang diunggah harus berupa gambar.");
-      input.value = "";
-      return;
-    }
-
-    if (file.size > maxProductImageSize) {
-      setFormError("Ukuran gambar maksimal 2 MB agar penyimpanan lokal tetap ringan.");
-      input.value = "";
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      setForm((current) => ({
-        ...current,
-        imageUrl: String(reader.result || ""),
-        imageName: file.name
-      }));
-      setFormError("");
-      input.value = "";
-    };
-    reader.onerror = () => {
-      setFormError("Gambar gagal dibaca. Coba unggah file lain.");
-      input.value = "";
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const removeProductImage = () => {
-    setForm((current) => ({
-      ...current,
-      imageUrl: "",
-      imageName: ""
-    }));
-  };
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    const requiredFields = [form.name, form.category, form.location, form.price, form.unit, form.stock];
-
-    if (requiredFields.some((field) => !String(field).trim())) {
-      setFormError("Lengkapi nama, kategori, lokasi, harga, satuan, dan stok produk.");
-      return;
-    }
-
+  const handleSave = (payload) => {
     onSaveProduct(
       {
-        ...form,
-        price: Number(form.price),
-        stock: Number(form.stock),
+        ...payload,
         producer: user.producerProfile?.businessName || user.name,
         ownerEmail: user.email,
-        imageTone: form.category.toLowerCase().replace(/\s+/g, "-")
+        imageTone: payload.category.toLowerCase().replace(/\s+/g, "-")
       },
-      editingId
+      dialog.product?.id
     );
-
-    setMessage(editingId ? "Produk berhasil diperbarui." : "Produk baru berhasil ditambahkan.");
-    closeProductModal();
+    onNotify(dialog.product ? `${payload.name} diperbarui.` : `${payload.name} sudah tampil di pasar.`);
+    setDialog(null);
   };
 
-  const startEdit = (product) => {
-    setEditingId(product.id);
-    setMessage("");
-    setFormError("");
-    setFormHint("");
-    setForm({
-      name: product.name,
-      category: product.category,
-      location: product.location,
-      price: product.price,
-      unit: product.unit,
-      stock: product.stock,
-      description: product.description || "",
-      imageUrl: product.imageUrl || "",
-      imageName: product.imageName || ""
-    });
-    setIsProductModalOpen(true);
-  };
-
-  const startForecastPriceEdit = (product, price, horizon) => {
-    setEditingId(product.id);
-    setMessage("");
-    setFormError("");
-    setFormHint(`Harga otomatis diisi dari prediksi ${horizon}. Anda masih bisa menyesuaikannya sebelum disimpan.`);
-    setForm({
-      name: product.name,
-      category: product.category,
-      location: product.location,
-      price,
-      unit: product.unit,
-      stock: product.stock,
-      description: product.description || "",
-      imageUrl: product.imageUrl || "",
-      imageName: product.imageName || ""
-    });
-    setIsProductModalOpen(true);
+  const handleDelete = () => {
+    onDeleteProduct(dialog.product.id);
+    onNotify(`${dialog.product.name} dihapus dari pasar.`);
+    setDialog(null);
   };
 
   return (
-    <main className="page-shell">
-      <section className="section-heading with-actions">
+    <main className="page dashboard">
+      <div className="dash-head">
+        <Caping size={84} />
         <div>
-          <p className="eyebrow">Dashboard Produsen</p>
-          <h1>Kelola hasil panen</h1>
-          <p>Atur produk, stok, harga, pesanan, dan pendapatan dari satu tempat.</p>
+          <h1>{user.producerProfile?.businessName || user.name}</h1>
+          <p>
+            {greeting()}. {formatNumber(activeProducts)} produk dijual, {formatNumber(myOrders.length)}{" "}
+            pesanan senilai <strong>{formatRupiah(income)}</strong>
+          </p>
         </div>
-      </section>
+        <button type="button" className="btn btn-primary" onClick={() => setDialog({ type: "edit" })}>
+          <Icon name="plus" size={18} />
+          Tambah produk
+        </button>
+      </div>
 
-      <section className="producer-overview">
-        <div className="producer-stat-grid">
-          <StatCard label="Total produk aktif" value={formatNumber(activeProducts)} helper="Stok di atas nol" />
-          <StatCard
-            label="Total stok tersedia"
-            value={`${formatNumber(totalStock)} unit`}
-            helper={`${formatNumber(lowStockProducts)} komoditas perlu perhatian`}
-          />
-          <StatCard
-            label="Pesanan masuk"
-            value={formatNumber(currentOrderCount)}
-            helper={`Periode sebelumnya ${formatNumber(previousOrderCount)}`}
-            badge={{
-              label: orderTrendLabel,
-              variant: orderTrendVariant
-            }}
-          />
-        </div>
-        <div className="producer-trend-card">
-          <TrendIcon direction={orderTrendDirection} />
-          <strong>{orderDelta >= 0 ? `+${formatNumber(orderDelta)}` : formatNumber(orderDelta)} pesanan</strong>
-          <span>Dibanding periode sebelumnya</span>
-        </div>
-        <IncomeChart total={estimatedIncome} />
-      </section>
-
-      {message ? <div className="notice success">{message}</div> : null}
-
-      <ProductForecastSection
-        products={producerProducts}
-        transactions={producerTransactions}
-        onApplyPrice={startForecastPriceEdit}
-      />
-
-      <section className="producer-products-panel">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">Produk milik produsen</p>
-            <h2>Daftar produk</h2>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={openAddProduct}>
-            Tambah Produk
-          </button>
-        </div>
-
-        {producerProducts.length ? (
-          <div className="producer-product-list">
-            {producerProducts.map((product) => (
-              <article className="producer-product-row" key={product.id}>
-                <div
-                  className={`producer-product-thumb tone-${product.imageTone || "default"}`}
-                  aria-hidden="true"
+      {pendingOrders.length || lowStock.length ? (
+        <section className="attention" aria-labelledby="attention-title">
+          <h2 id="attention-title">Perlu perhatian</h2>
+          <ul>
+            {pendingOrders.length ? (
+              <li>
+                <Produce name="keranjang" size={52} />
+                <span>
+                  <strong>{formatNumber(pendingOrders.length)} pesanan</strong> menunggu diproses
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => document.getElementById("pesanan")?.scrollIntoView()}
                 >
-                  {product.imageUrl ? <img src={product.imageUrl} alt="" /> : <span>{product.category}</span>}
+                  Lihat pesanan
+                </button>
+              </li>
+            ) : null}
+            {lowStock.map((product) => (
+              <li key={product.id} className="is-critical">
+                <Produce name={produceFor(product.name, product.category)} size={52} />
+                <span>
+                  <strong>{product.name}</strong>{" "}
+                  {product.stock > 0 ? `tinggal ${formatNumber(product.stock)} ${product.unit}` : "habis"}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setDialog({ type: "edit", product })}
+                >
+                  Perbarui stok
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <section className="dash-section">
+        <h2>Produk Anda</h2>
+        {myProducts.length ? (
+          <ul className="stock-list">
+            {myProducts.map((product) => (
+              <li key={product.id}>
+                <ProductImage product={product} sizes="64px" />
+                <div className="stock-name">
+                  <strong>{product.name}</strong>
+                  <small>
+                    {product.category}, {product.location}
+                  </small>
                 </div>
-                <div className="producer-product-copy">
-                  <p className="eyebrow">{product.location}</p>
-                  <h3>{product.name}</h3>
-                  <div className="producer-product-meta">
-                    <span>{product.category}</span>
-                    <span>{formatRupiah(product.price)}</span>
-                    <span>
-                      Stok {formatNumber(product.stock)} {product.unit}
-                    </span>
-                  </div>
-                </div>
-                <div className="producer-product-actions">
-                  <button type="button" className="btn btn-small btn-secondary" onClick={() => startEdit(product)}>
-                    Edit
+                <span className="stock-price">
+                  {formatRupiah(product.price)} <small>/ {product.unit}</small>
+                </span>
+                <span className="stock-amount">
+                  {formatNumber(product.stock)} {product.unit}
+                </span>
+                <div className="row-actions">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setDialog({ type: "edit", product })}
+                    aria-label={`Edit ${product.name}`}
+                  >
+                    <Icon name="edit" />
                   </button>
                   <button
                     type="button"
-                    className="btn btn-icon btn-danger"
-                    onClick={() => {
-                      if (window.confirm("Hapus produk ini dari pasar pangan?")) {
-                        onDeleteProduct(product.id);
-                        setMessage("Produk berhasil dihapus.");
-                      }
-                    }}
+                    className="icon-btn"
+                    onClick={() => setDialog({ type: "delete", product })}
                     aria-label={`Hapus ${product.name}`}
-                    title="Hapus produk"
                   >
-                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path d="M3 6h18" />
-                      <path d="M8 6V4h8v2" />
-                      <path d="M6 6l1 15h10l1-15" />
-                      <path d="M10 11v6" />
-                      <path d="M14 11v6" />
-                    </svg>
+                    <Icon name="trash" />
                   </button>
                 </div>
-              </article>
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
-          <div className="empty-state compact-empty">
-            <h3>Belum ada produk milik akun ini</h3>
-            <p>Tambahkan produk pertama agar tampil di pasar pangan konsumen.</p>
-            <button type="button" className="btn btn-primary" onClick={openAddProduct}>
-              Tambah Produk
+          <div className="empty-state">
+            <Produce name="keranjang" size={140} />
+            <h3>Belum ada produk</h3>
+            <p>Tambahkan hasil panen pertama Anda agar terlihat oleh pembeli.</p>
+            <button type="button" className="btn btn-primary" onClick={() => setDialog({ type: "edit" })}>
+              Tambah produk
             </button>
           </div>
         )}
       </section>
 
-      {isProductModalOpen ? (
-        <ProductModal
-          form={form}
-          editingId={editingId}
-          error={formError}
-          onClose={closeProductModal}
-          onSubmit={handleSubmit}
-          onChange={updateForm}
-          onImageUpload={handleImageUpload}
-          onImageRemove={removeProductImage}
-          hint={formHint}
+      <OrderTable orders={myOrders} />
+
+      {myProducts.length ? (
+        <ForecastTable
+          products={myProducts}
+          transactions={myTransactions}
+          onApplyPrice={(product, suggestedPrice) => setDialog({ type: "edit", product, suggestedPrice })}
         />
+      ) : null}
+
+      {dialog?.type === "edit" ? (
+        <ProductDialog
+          product={dialog.product}
+          suggestedPrice={dialog.suggestedPrice}
+          categories={[...new Set(products.map((product) => product.category))]}
+          onClose={() => setDialog(null)}
+          onSave={handleSave}
+        />
+      ) : null}
+
+      {dialog?.type === "delete" ? (
+        <Dialog title={`Hapus ${dialog.product.name}?`} size="small" onClose={() => setDialog(null)}>
+          <p>Produk ini hilang dari pasar dan dari keranjang Anda. Tindakan ini tidak bisa dibatalkan.</p>
+          <div className="actions actions-end">
+            <button type="button" className="btn btn-secondary" onClick={() => setDialog(null)}>
+              Batal
+            </button>
+            <button type="button" className="btn btn-danger" onClick={handleDelete}>
+              Hapus produk
+            </button>
+          </div>
+        </Dialog>
       ) : null}
     </main>
   );

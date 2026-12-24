@@ -21,3 +21,6 @@ vite-dev.out.log
 # Test / coverage
 coverage/
 .cache/
+
+# Local backup
+_original/
